@@ -63,6 +63,10 @@ Each blueprint creates one entity. To add another fan, add another `use_blueprin
 
 You can also copy a file into `config/blueprints/automation/` or `config/blueprints/script/` on your Home Assistant system.
 
+## License
+
+MIT. See [LICENSE](LICENSE).
+
 ## Repository layout
 
 ```text
