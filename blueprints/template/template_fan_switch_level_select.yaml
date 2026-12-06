@@ -1,0 +1,138 @@
+blueprint:
+  name: Template fan from switches and a 6-level select
+  description: >-
+    Creates a template `fan` entity for a fan (for example a Tuya ceiling fan)
+    that is exposed in Home Assistant as separate entities instead of a fan.
+
+
+    - **On/off** comes from a power switch.
+
+    - **Speed** comes from a select entity with options `1` to `6`. The six levels
+    map to 17, 34, 51, 68, 85 and 100 percent.
+
+    - **Direction** comes from a switch: on is `forward`, off is `reverse`.
+
+    - **Oscillation** comes from a switch.
+
+
+    Set `name` and `unique_id` where you use the blueprint (see the README).
+  domain: template
+  input:
+    fan_switch:
+      name: Fan power switch
+      description: Switch that turns the fan on and off.
+      selector:
+        entity:
+          filter:
+            - domain: switch
+    level_select:
+      name: Fan speed level select
+      description: Select entity whose options are `1` to `6`.
+      selector:
+        entity:
+          filter:
+            - domain: select
+    reverse_switch:
+      name: Wind reverse switch
+      description: >-
+        Switch for the fan direction. On is `forward`, off is `reverse`.
+      selector:
+        entity:
+          filter:
+            - domain: switch
+    swing_switch:
+      name: Oscillation switch
+      description: Switch for horizontal swing / oscillation.
+      selector:
+        entity:
+          filter:
+            - domain: switch
+
+variables:
+  fan_switch: !input fan_switch
+  level_select: !input level_select
+  reverse_switch: !input reverse_switch
+  swing_switch: !input swing_switch
+
+fan:
+  # "on" / "off" from the power switch
+  state: "{{ states(fan_switch) }}"
+
+  turn_on:
+    - action: switch.turn_on
+      target:
+        entity_id: !input fan_switch
+
+  turn_off:
+    - action: switch.turn_off
+      target:
+        entity_id: !input fan_switch
+
+  # Number of discrete speeds
+  speed_count: 6
+
+  # Current speed percentage (0-100)
+  percentage: >
+    {% if is_state(fan_switch, 'off') %}
+      0
+    {% else %}
+      {% set level = states(level_select) %}
+      {% if level == '1' %} 17
+      {% elif level == '2' %} 34
+      {% elif level == '3' %} 51
+      {% elif level == '4' %} 68
+      {% elif level == '5' %} 85
+      {% else %} 100
+      {% endif %}
+    {% endif %}
+
+  set_percentage:
+    - choose:
+        # 0%: turn the fan off
+        - conditions:
+            - condition: template
+              value_template: "{{ percentage == 0 }}"
+          sequence:
+            - action: switch.turn_off
+              target:
+                entity_id: !input fan_switch
+        # >0%: turn the fan on and set the level
+        - conditions:
+            - condition: template
+              value_template: "{{ percentage > 0 }}"
+          sequence:
+            - action: switch.turn_on
+              target:
+                entity_id: !input fan_switch
+            - action: select.select_option
+              target:
+                entity_id: !input level_select
+              data:
+                option: >
+                  {% if percentage <= 17 %} 1
+                  {% elif percentage <= 34 %} 2
+                  {% elif percentage <= 51 %} 3
+                  {% elif percentage <= 68 %} 4
+                  {% elif percentage <= 85 %} 5
+                  {% else %} 6
+                  {% endif %}
+
+  # "forward" when the wind-reverse switch is on, otherwise "reverse"
+  direction: >
+    {% if is_state(reverse_switch, 'on') %}
+      forward
+    {% else %}
+      reverse
+    {% endif %}
+
+  set_direction:
+    - action: switch.turn_{{ 'on' if direction == 'forward' else 'off' }}
+      target:
+        entity_id: !input reverse_switch
+
+  oscillating: "{{ is_state(swing_switch, 'on') }}"
+
+  set_oscillating:
+    - action: switch.turn_{{ 'on' if oscillating else 'off' }}
+      target:
+        entity_id: !input swing_switch

@@ -12,6 +12,32 @@ My personal collection of Home Assistant blueprints.
 | Z1 Pro Curtain Slider Control | automation | Opens, closes, or nudges a curtain or curtain group with an Aqara Z1 Pro touch slider. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/ha-blueprints/blob/main/blueprints/automation/z1_pro_curtain_blueprint.yaml) |
 | Tuya watering request (resend duration) | script | Resends the current run duration to a LocalTuya DP 56 number entity to request a watering run. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/ha-blueprints/blob/main/blueprints/script/tuya_watering_request.yaml) |
 
+| Template fan from switches and a 6-level select | template | Creates a `fan` entity (on/off, 6 speeds, direction, oscillation) from separate switch and select entities, for example a Tuya ceiling fan. | [Manual install](#template-blueprints) |
+
+## Template blueprints
+
+Template blueprints don't have a page in the Home Assistant UI, so they are installed and used through files.
+
+1. Copy `blueprints/template/template_fan_switch_level_select.yaml` to `config/blueprints/template/` on your Home Assistant system.
+2. Add the entity to `configuration.yaml` (or a file it includes), filling in your own entity IDs:
+
+   ```yaml
+   template:
+     - use_blueprint:
+         path: template_fan_switch_level_select.yaml
+         input:
+           fan_switch: switch.bedroom_fan
+           level_select: select.bedroom_fan_level
+           reverse_switch: switch.bedroom_fan_wind_reverse
+           swing_switch: switch.bedroom_fan_horizontal_swing
+       name: "Bedroom Ceiling Fan"
+       unique_id: bedroom_ceiling_fan
+   ```
+
+3. Reload template entities (**Developer tools > YAML > Template entities**) or restart Home Assistant.
+
+Each blueprint creates one entity. To add another fan, add another `use_blueprint` entry with different inputs and a different `unique_id`.
+
 ## Installing manually
 
 1. Go to **Settings > Automations & scenes > Blueprints**.
@@ -25,5 +51,6 @@ You can also copy a file into `config/blueprints/automation/` or `config/bluepri
 ```text
 blueprints/
 ├── automation/   # automation blueprints
-└── script/       # script blueprints
+├── script/       # script blueprints
+└── template/     # template entity blueprints
 ```
