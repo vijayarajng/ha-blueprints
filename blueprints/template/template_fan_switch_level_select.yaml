@@ -1,5 +1,5 @@
 blueprint:
-  name: Template fan from switches and a 6-level select
+  name: Template fan from switches and a speed-level select
   description: >-
     Creates a template `fan` entity for a fan (for example a Tuya ceiling fan)
     that is exposed in Home Assistant as separate entities instead of a fan.
@@ -7,15 +7,22 @@ blueprint:
 
     - **On/off** comes from a power switch.
 
-    - **Speed** comes from a select entity with options `1` to `6`. The six levels
-    map to 17, 34, 51, 68, 85 and 100 percent.
+    - **Speed** comes from a select entity whose options are the level numbers
+    `1`, `2`, `3` ... up to the number of speeds you configure.
 
-    - **Direction** comes from a switch: on is `forward`, off is `reverse`.
+    - **Direction** (optional) comes from a switch: on is `forward`, off is
+    `reverse`.
 
-    - **Oscillation** comes from a switch.
+    - **Oscillation** (optional) comes from a switch.
 
 
     Set `name` and `unique_id` where you use the blueprint (see the README).
+
+
+    Note: Home Assistant decides which fan controls to show from the template
+    fan configuration, and a blueprint cannot leave parts of it out. If you
+    leave the direction or oscillation switch empty, those controls may still
+    appear on the fan but they do nothing.
   domain: template
   input:
     fan_switch:
@@ -27,22 +34,47 @@ blueprint:
             - domain: switch
     level_select:
       name: Fan speed level select
-      description: Select entity whose options are `1` to `6`.
+      description: >-
+        Select entity whose options are the level numbers `1` to the number of
+        speeds below.
       selector:
         entity:
           filter:
             - domain: select
-    reverse_switch:
-      name: Wind reverse switch
+    speed_count:
+      name: Number of speeds
+      description: How many speed levels the fan has.
+      default: 6
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+    speed_percentages:
+      name: Speed percentages (optional)
       description: >-
-        Switch for the fan direction. On is `forward`, off is `reverse`.
+        Comma-separated percentage for each level, from slowest to fastest, for
+        example `17, 34, 51, 68, 85, 100`. It must have exactly as many values
+        as the number of speeds. Leave empty to space the speeds evenly.
+      default: ""
+      selector:
+        text:
+    reverse_switch:
+      name: Wind reverse switch (optional)
+      description: >-
+        Switch for the fan direction. On is `forward`, off is `reverse`. Leave
+        empty if the fan has no direction control.
+      default: ""
       selector:
         entity:
           filter:
             - domain: switch
     swing_switch:
-      name: Oscillation switch
-      description: Switch for horizontal swing / oscillation.
+      name: Oscillation switch (optional)
+      description: >-
+        Switch for horizontal swing / oscillation. Leave empty if the fan does
+        not oscillate.
+      default: ""
       selector:
         entity:
           filter:
@@ -51,6 +83,8 @@ blueprint:
 variables:
   fan_switch: !input fan_switch
   level_select: !input level_select
+  speed_count: !input speed_count
+  speed_percentages: !input speed_percentages
   reverse_switch: !input reverse_switch
   swing_switch: !input swing_switch
 
@@ -68,25 +102,51 @@ fan:
       target:
         entity_id: !input fan_switch
 
-  # Number of discrete speeds
-  speed_count: 6
+  speed_count: !input speed_count
 
-  # Current speed percentage (0-100)
+  # Current speed percentage (0-100), from the selected level
   percentage: >
     {% if is_state(fan_switch, 'off') %}
       0
     {% else %}
-      {% set level = states(level_select) %}
-      {% if level == '1' %} 17
-      {% elif level == '2' %} 34
-      {% elif level == '3' %} 51
-      {% elif level == '4' %} 68
-      {% elif level == '5' %} 85
-      {% else %} 100
+      {% set n = speed_count | int(6) %}
+      {% set custom = (speed_percentages | string).split(',')
+                      | map('trim') | reject('eq', '') | map('int') | list %}
+      {% set ns = namespace(pcts=[]) %}
+      {% if custom | length == n %}
+        {% set ns.pcts = custom %}
+      {% else %}
+        {% for i in range(1, n + 1) %}
+          {% set ns.pcts = ns.pcts + [(i * 100 / n) | round(0, 'ceil') | int] %}
+        {% endfor %}
+      {% endif %}
+      {% set level = states(level_select) | int(0) %}
+      {% if 1 <= level <= n %}
+        {{ ns.pcts[level - 1] }}
+      {% else %}
+        {{ ns.pcts[-1] }}
       {% endif %}
     {% endif %}
 
   set_percentage:
+    - variables:
+        speed_count: !input speed_count
+        speed_percentages: !input speed_percentages
+    - variables:
+        # Slowest level whose percentage is at or above the requested one
+        level: >
+          {% set n = speed_count | int(6) %}
+          {% set custom = (speed_percentages | string).split(',')
+                          | map('trim') | reject('eq', '') | map('int') | list %}
+          {% set ns = namespace(pcts=[]) %}
+          {% if custom | length == n %}
+            {% set ns.pcts = custom %}
+          {% else %}
+            {% for i in range(1, n + 1) %}
+              {% set ns.pcts = ns.pcts + [(i * 100 / n) | round(0, 'ceil') | int] %}
+            {% endfor %}
+          {% endif %}
+          {{ [(ns.pcts | select('lt', percentage) | list | length) + 1, n] | min }}
     - choose:
         # 0%: turn the fan off
         - conditions:
@@ -96,7 +156,7 @@ fan:
             - action: switch.turn_off
               target:
                 entity_id: !input fan_switch
-        # >0%: turn the fan on and set the level
+        # >0%: turn the fan on and select the level
         - conditions:
             - condition: template
               value_template: "{{ percentage > 0 }}"
@@ -108,31 +168,38 @@ fan:
               target:
                 entity_id: !input level_select
               data:
-                option: >
-                  {% if percentage <= 17 %} 1
-                  {% elif percentage <= 34 %} 2
-                  {% elif percentage <= 51 %} 3
-                  {% elif percentage <= 68 %} 4
-                  {% elif percentage <= 85 %} 5
-                  {% else %} 6
-                  {% endif %}
+                option: "{{ level }}"
 
-  # "forward" when the wind-reverse switch is on, otherwise "reverse"
+  # "forward" when the reverse switch is on, otherwise "reverse".
+  # Always "forward" when no reverse switch is configured.
   direction: >
-    {% if is_state(reverse_switch, 'on') %}
-      forward
-    {% else %}
+    {% if reverse_switch != '' and not is_state(reverse_switch, 'on') %}
       reverse
+    {% else %}
+      forward
     {% endif %}
 
   set_direction:
-    - action: switch.turn_{{ 'on' if direction == 'forward' else 'off' }}
-      target:
-        entity_id: !input reverse_switch
+    - variables:
+        reverse_switch: !input reverse_switch
+    - if:
+        - condition: template
+          value_template: "{{ reverse_switch != '' }}"
+      then:
+        - action: switch.turn_{{ 'on' if direction == 'forward' else 'off' }}
+          target:
+            entity_id: "{{ reverse_switch }}"
 
-  oscillating: "{{ is_state(swing_switch, 'on') }}"
+  # Always off when no oscillation switch is configured.
+  oscillating: "{{ swing_switch != '' and is_state(swing_switch, 'on') }}"
 
   set_oscillating:
-    - action: switch.turn_{{ 'on' if oscillating else 'off' }}
-      target:
-        entity_id: !input swing_switch
+    - variables:
+        swing_switch: !input swing_switch
+    - if:
+        - condition: template
+          value_template: "{{ swing_switch != '' }}"
+      then:
+        - action: switch.turn_{{ 'on' if oscillating else 'off' }}
+          target:
+            entity_id: "{{ swing_switch }}"
