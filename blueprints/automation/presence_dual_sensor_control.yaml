@@ -1,0 +1,100 @@
+blueprint:
+  name: Dual-Sensor Occupancy Control (Lights/Fans/Climate)
+  description: Use one set of occupancy sensors (e.g., LD2450) to turn things on, and a different set (e.g., LD2412) to handle the off delay. Only sends commands if the entities need to change state.
+  domain: automation
+  input:
+    on_presence_sensors:
+      name: On Occupancy Sensors
+      description: The sensor(s) that trigger the ON action (e.g., fast motion tracking like LD2450).
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: occupancy
+          multiple: true
+    off_presence_sensors:
+      name: Off Occupancy Sensors
+      description: The sensor(s) that must clear to start the OFF countdown (e.g., micro-presence tracking like LD2412).
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: occupancy
+          multiple: true
+    target_entities:
+      name: Target Entities
+      description: Select the lights, fans, switches, or climate entities to control.
+      selector:
+        entity:
+          domain:
+            - light
+            - fan
+            - switch
+            - climate
+          multiple: true
+    off_delay:
+      name: Off Delay
+      description: How long to wait after the Off Occupancy Sensors are cleared before turning things off.
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: seconds
+          mode: slider
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  # Capture the input entities into a variable so we can use them in templates
+  target_ents: !input target_entities
+
+trigger:
+  - platform: state
+    entity_id: !input on_presence_sensors
+    to: "on"
+    id: presence_detected
+  - platform: state
+    entity_id: !input off_presence_sensors
+    to: "off"
+    id: presence_cleared
+
+action:
+  - choose:
+      # IF the designated ON sensors see occupancy -> Turn ON
+      - conditions:
+          - condition: trigger
+            id: presence_detected
+        sequence:
+          # Condition: Only proceed if at least one entity in the list is currently 'off'
+          - condition: template
+            value_template: >
+              {{ expand(target_ents) | selectattr('state', '==', 'off') | list | length > 0 }}
+          - service: homeassistant.turn_on
+            target:
+              # Dynamically target ONLY the entities that are currently 'off'
+              entity_id: >
+                {{ expand(target_ents) | selectattr('state', '==', 'off') | map(attribute='entity_id') | list }}
+
+      # IF the designated OFF sensors clear -> Wait and turn OFF
+      - conditions:
+          - condition: trigger
+            id: presence_cleared
+        sequence:
+          # Double check that the ON sensors haven't fired again right at this moment
+          - condition: state
+            entity_id: !input on_presence_sensors
+            state: "off"
+          - delay: !input off_delay
+          # Make sure presence is STILL clear after the delay has finished
+          - condition: state
+            entity_id: !input on_presence_sensors
+            state: "off"
+          # Condition: Only proceed if at least one entity is NOT 'off' (e.g., 'on', 'cool', 'heat')
+          - condition: template
+            value_template: >
+              {{ expand(target_ents) | selectattr('state', '!=', 'off') | list | length > 0 }}
+          - service: homeassistant.turn_off
+            target:
+              # Dynamically target ONLY the entities that are currently not 'off'
+              entity_id: >
+                {{ expand(target_ents) | selectattr('state', '!=', 'off') | map(attribute='entity_id') | list }}

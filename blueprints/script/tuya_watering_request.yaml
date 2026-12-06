@@ -1,0 +1,55 @@
+blueprint:
+  name: Tuya watering request (resend duration)
+  description: >-
+    Sends the existing run duration to DP 56 once, without changing the configured
+    value. Select the LocalTuya Number entity mapped to DP 56, in seconds.
+    First verify that this unchanged-value write starts watering on your device;
+    some firmware only starts a run when the value changes. No fallback writes
+    are sent. The script stays busy for the requested duration to ignore repeat
+    presses; this is a time estimate, not confirmation that watering started or
+    finished. Stopping the script does not stop the device. The device may reset
+    its own schedule when receiving a settings write.
+  domain: script
+  input:
+    run_duration:
+      name: Run duration (DP 56)
+      description: The LocalTuya Number entity for run duration in seconds.
+      selector:
+        entity:
+          filter:
+            - domain: number
+          multiple: false
+
+icon: mdi:watering-can
+mode: single
+max_exceeded: silent
+
+variables:
+  duration_entity: !input run_duration
+
+sequence:
+  - variables:
+      duration_state: "{{ states(duration_entity) }}"
+
+  - if:
+      - condition: template
+        value_template: >-
+          {% set seconds = duration_state | float(0) %}
+          {{ not (is_number(duration_state) and 1 <= seconds <= 600
+                  and seconds == (seconds | int)) }}
+    then:
+      - stop: >-
+          The run duration must be available and a whole number from 1 to 600
+          seconds. No watering request was sent.
+        error: true
+
+  - alias: Resend the configured duration once
+    action: number.set_value
+    target:
+      entity_id: !input run_duration
+    data:
+      value: "{{ duration_state | int }}"
+
+  - alias: Ignore repeat presses during the expected watering time
+    delay:
+      seconds: "{{ (duration_state | int) + 1 }}"

@@ -1,0 +1,196 @@
+blueprint:
+  name: Toilet/Bathroom Exhaust Fan Controller (Optimized Trend & Percentile)
+  description: >
+    ## 🚾 Toilet & Bathroom Exhaust Fan Controller (Optimized Trend & Percentile)
+    
+    A premium, highly reliable blueprint that controls an exhaust fan based on presence and humidity.
+    This design is specifically optimized for battery-powered Zigbee/BLE humidity sensors that report infrequently.
+    
+    ### Features:
+    - **Smell Control (Presence Delay On)**: Turns the fan on only if presence has been detected for a minimum amount of time.
+    - **Vacancy Off Delay**: Turns the fan off after the bathroom has been vacant for a set duration.
+    - **Robust Humidity Turn-On**: Uses a Trend Helper (Binary Sensor) which fits a linear regression line to detect rapid rate of rise (shower starting), making it 100% reliable for battery-powered sensors.
+    - **Dynamic Seasonal Turn-Off**: Uses a 10th Percentile Statistics Helper to track the bathroom's seasonal ambient baseline and turns off when humidity returns close to it.
+    - **Max Runtime Safeguard**: Shuts off the fan after a maximum runtime to protect the motor.
+  domain: automation
+  input:
+    fan_switch:
+      name: "Fan Switch / Fan"
+      description: "The switch or fan entity controlling the exhaust fan."
+      selector:
+        entity:
+          domain:
+            - switch
+            - fan
+    presence_sensor:
+      name: "Presence Sensor"
+      description: "The binary sensor indicating presence in the bathroom."
+      selector:
+        entity:
+          domain: binary_sensor
+    presence_delay_on:
+      name: "Presence Delay (On)"
+      description: "How long presence must be detected before the fan turns on (smell prevention)."
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 600
+          step: 5
+          unit_of_measurement: seconds
+          mode: box
+    presence_delay_off:
+      name: "Presence Delay (Off)"
+      description: "How long to keep the fan on after vacancy is detected."
+      default: 300
+      selector:
+        number:
+          min: 0
+          max: 1800
+          step: 10
+          unit_of_measurement: seconds
+          mode: box
+    humidity_sensor:
+      name: "Bathroom Humidity Sensor"
+      description: "The absolute humidity sensor inside the bathroom."
+      selector:
+        entity:
+          domain: sensor
+          device_class: humidity
+    humidity_trend_sensor:
+      name: "Humidity Trend Sensor"
+      description: "The binary trend helper sensor (e.g., binary_sensor.bathroom_humidity_trend) configured to detect rapid rise."
+      selector:
+        entity:
+          domain: binary_sensor
+    humidity_baseline_sensor:
+      name: "Humidity Baseline Sensor (10th Percentile)"
+      description: "The statistics helper tracking the rolling 12-hour baseline using a 10th percentile (e.g., sensor.bathroom_humidity_12h_10th_percentile)."
+      selector:
+        entity:
+          domain: sensor
+    humidity_baseline_offset:
+      name: "Humidity Baseline Offset (Shower OFF)"
+      description: "How close to the rolling baseline the humidity must return to turn the fan OFF (recommended: 5%)."
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 15
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    humidity_max_runtime:
+      name: "Humidity Max Runtime (Safeguard)"
+      description: "The maximum time the fan can run continuously (safeguard to prevent motor burn-out)."
+      default: 1800
+      selector:
+        number:
+          min: 300
+          max: 7200
+          step: 60
+          unit_of_measurement: seconds
+          mode: box
+
+mode: single
+
+variables:
+  presence_sensor_entity: !input presence_sensor
+  presence_delay_off: !input presence_delay_off
+  humidity_sensor_entity: !input humidity_sensor
+  baseline_sensor_entity: !input humidity_baseline_sensor
+  offset: !input humidity_baseline_offset
+
+trigger:
+  # 1. Presence turns ON for presence_delay_on
+  - platform: state
+    entity_id: !input presence_sensor
+    to: 'on'
+    for:
+      seconds: !input presence_delay_on
+    id: turn_on_presence
+
+  # 2. Humidity Trend Sensor turns ON (Shower Starts)
+  - platform: state
+    entity_id: !input humidity_trend_sensor
+    to: 'on'
+    id: turn_on_humidity
+
+  # 3. Presence turns OFF for presence_delay_off
+  - platform: state
+    entity_id: !input presence_sensor
+    to: 'off'
+    for:
+      seconds: !input presence_delay_off
+    id: turn_off_presence
+
+  # 4. Humidity drops below rolling baseline + offset (Shower Ends & Bathroom Dry)
+  - platform: template
+    value_template: >-
+      {{ states(humidity_sensor_entity) | float(100) <= (states(baseline_sensor_entity) | float(50) + offset | float) }}
+    for:
+      minutes: 3
+    id: turn_off_humidity
+
+  # 5. Safeguard timeout
+  - platform: state
+    entity_id: !input fan_switch
+    to: 'on'
+    for:
+      seconds: !input humidity_max_runtime
+    id: turn_off_safeguard
+
+condition: []
+
+action:
+  - choose:
+      # Turn ON on presence
+      - conditions:
+          - condition: trigger
+            id: turn_on_presence
+        sequence:
+          - service: homeassistant.turn_on
+            target:
+              entity_id: !input fan_switch
+
+      # Turn ON on humidity rise (trend detected)
+      - conditions:
+          - condition: trigger
+            id: turn_on_humidity
+        sequence:
+          - service: homeassistant.turn_on
+            target:
+              entity_id: !input fan_switch
+
+      # Turn OFF after vacancy delay, if humidity is low
+      - conditions:
+          - condition: trigger
+            id: turn_off_presence
+          - condition: template
+            value_template: >-
+              {{ states(humidity_sensor_entity) | float(100) <= (states(baseline_sensor_entity) | float(50) + offset | float) }}
+        sequence:
+          - service: homeassistant.turn_off
+            target:
+              entity_id: !input fan_switch
+
+      # Turn OFF when humidity drops below baseline, if vacant for at least presence_delay_off
+      - conditions:
+          - condition: trigger
+            id: turn_off_humidity
+          - condition: template
+            value_template: >-
+              {{ is_state(presence_sensor_entity, 'off') and (as_timestamp(now()) - as_timestamp(states[presence_sensor_entity].last_changed) >= (presence_delay_off | float)) }}
+        sequence:
+          - service: homeassistant.turn_off
+            target:
+              entity_id: !input fan_switch
+
+      # Turn OFF on safeguard timeout
+      - conditions:
+          - condition: trigger
+            id: turn_off_safeguard
+        sequence:
+          - service: homeassistant.turn_off
+            target:
+              entity_id: !input fan_switch

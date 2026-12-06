@@ -1,0 +1,296 @@
+blueprint:
+  name: Z1 Pro Curtain Slider Control
+  description: >-
+    Use an Aqara Z1 Pro touch slider to control a curtain or a group of curtains.
+    A large and/or fast swipe fully opens or closes the curtain, while smaller
+    or slower movements adjust the current position by a relative amount. The
+    sign of the slide values determines open vs close, with an optional invert
+    direction toggle to match how the switch is physically installed. Fine
+    adjustments are scaled by both relative displacement and speed, so faster
+    slides change the position more than slow slides. An optional tap action can
+    stop the curtain while it is moving.
+  domain: automation
+  homeassistant:
+    min_version: 2024.6.0
+  input:
+    slide_displacement_sensor:
+      name: Slider displacement sensor
+      description: The sensor entity that reports action_slide_relative_displacement.
+      selector:
+        entity:
+          domain: sensor
+    slide_speed_sensor:
+      name: Slider speed sensor
+      description: The sensor entity that reports action_slide_speed in mm/s.
+      selector:
+        entity:
+          domain: sensor
+    slide_tap_action_sensor:
+      name: Slider tap/action sensor
+      description: >-
+        Optional. Select the Z1 Pro action sensor entity if your integration
+        exposes taps separately from slide displacement, for example the
+        Zigbee2MQTT action sensor. Matching tap states will stop the curtain.
+      default: []
+      selector:
+        entity:
+          domain: sensor
+          multiple: true
+    tap_action_states:
+      name: Tap action states
+      description: >-
+        Comma-separated action sensor states that should stop the curtain when
+        received from the action sensor or MQTT payload. Adjust this if your Z1
+        Pro reports a different tap state.
+      default: "slider_single"
+      selector:
+        text:
+    zigbee2mqtt_action_topic:
+      name: Zigbee2MQTT action topic
+      description: >-
+        Optional but recommended when Home Assistant does not expose the action
+        property as an entity. Set this to the device state topic, for example
+        zigbee2mqtt/YOUR_DEVICE_FRIENDLY_NAME. The automation will stop the
+        curtain when this topic publishes an action matching Tap action states.
+      default: "zigbee2mqtt/YOUR_DEVICE_FRIENDLY_NAME"
+      selector:
+        text:
+    stop_on_zero_displacement_tap:
+      name: Stop on zero-displacement slider tap
+      description: >-
+        Enable this only if tapping your slider updates the displacement sensor
+        to 0 without also firing after normal swipes.
+      default: false
+      selector:
+        boolean:
+    zero_displacement_threshold:
+      name: Zero-displacement tap threshold
+      description: >-
+        Displacement values at or below this absolute value are treated as a
+        tap when zero-displacement stop is enabled.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 5
+          step: 0.1
+          mode: box
+    curtain_cover:
+      name: Curtain cover
+      description: The curtain cover or cover group entity to control.
+      selector:
+        entity:
+          domain: cover
+    invert_direction:
+      name: Invert slide direction
+      description: >-
+        Enable this if a swipe that should open the curtain closes it instead,
+        or vice versa. This flips the meaning of positive/negative displacement
+        and speed values.
+      default: false
+      selector:
+        boolean:
+    max_displacement:
+      name: Maximum displacement for a full swipe
+      description: >-
+        The maximum absolute displacement value you observe when sliding the
+        Z1 Pro from one end to the other. Used to scale relative position
+        adjustments.
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+    max_speed:
+      name: Maximum speed for scaling
+      description: >-
+        The maximum absolute speed value, in mm/s, you observe during a fast
+        swipe. Used to scale fine adjustments so faster swipes move the curtain
+        more.
+      default: 200
+      selector:
+        number:
+          min: 1
+          max: 1000
+          step: 1
+          mode: box
+    speed_influence:
+      name: Speed influence on fine adjustment
+      description: >-
+        How much speed should increase relative position changes. 0 ignores
+        speed. 1 means a max-speed swipe roughly doubles the displacement-based
+        adjustment before clamping. Higher values make fast fine swipes more
+        aggressive.
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 0.1
+          mode: slider
+    displacement_threshold:
+      name: Full action displacement threshold
+      description: >-
+        If absolute displacement equals or exceeds this value, the curtain fully
+        opens or closes instead of making a relative adjustment.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+    speed_threshold:
+      name: Full action speed threshold (mm/s)
+      description: >-
+        If absolute speed equals or exceeds this value, the curtain fully opens
+        or closes instead of making a relative adjustment.
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 5
+          mode: box
+
+mode: queued
+max_exceeded: silent
+
+trigger_variables:
+  tap_action_sensors: !input slide_tap_action_sensor
+  tap_action_states_input: !input tap_action_states
+
+trigger:
+  - platform: state
+    entity_id: !input slide_displacement_sensor
+    id: slide
+  - platform: template
+    id: tap_action
+    value_template: >-
+      {% set states_to_match = (tap_action_states_input | string | lower).split(',')
+         | map('trim')
+         | reject('eq', '')
+         | list %}
+      {% set ns = namespace(match=false) %}
+      {% for entity in expand(tap_action_sensors) %}
+        {% if entity.state | lower in states_to_match %}
+          {% set ns.match = true %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.match }}
+  - platform: mqtt
+    topic: !input zigbee2mqtt_action_topic
+    id: mqtt_tap_action
+
+variables:
+  speed_sensor: !input slide_speed_sensor
+  cover_entity: !input curtain_cover
+  invert_direction: !input invert_direction
+  max_disp: !input max_displacement
+  max_speed_value: !input max_speed
+  speed_influence: !input speed_influence
+  disp_thresh: !input displacement_threshold
+  speed_thresh: !input speed_threshold
+  tap_action_states_input: !input tap_action_states
+  stop_on_zero_displacement: !input stop_on_zero_displacement_tap
+  zero_disp_thresh: !input zero_displacement_threshold
+
+  trigger_state: "{{ trigger.to_state.state | default('') if trigger.id == 'slide' else '' }}"
+  displacement: "{{ trigger_state | float(0) }}"
+  speed: "{{ states(speed_sensor) | float(0) }}"
+  current_position: "{{ state_attr(cover_entity, 'current_position') | default(0) | float }}"
+  mqtt_action: "{{ trigger.payload_json.action | default('') if trigger.id == 'mqtt_tap_action' else '' }}"
+  invalid_states:
+    - unknown
+    - unavailable
+    - none
+    - None
+    - ""
+  tap_action_states: >-
+    {{ (tap_action_states_input | string | lower).split(',')
+       | map('trim')
+       | reject('eq', '')
+       | list }}
+  is_tap_action: "{{ trigger.id == 'tap_action' }}"
+  is_mqtt_tap_action: >-
+    {{ trigger.id == 'mqtt_tap_action'
+       and (mqtt_action | lower | trim) in tap_action_states }}
+  is_zero_displacement_tap: >-
+    {{ trigger.id == 'slide'
+       and stop_on_zero_displacement
+       and trigger_state not in invalid_states
+       and (displacement | abs) <= (zero_disp_thresh | float(0)) }}
+  is_slide_action: >-
+    {{ trigger.id == 'slide'
+       and trigger_state not in invalid_states
+       and (displacement | abs) > (zero_disp_thresh | float(0)) }}
+
+  raw_sign: >-
+    {% if displacement | float(0) < 0 %}
+      -1
+    {% else %}
+      1
+    {% endif %}
+  direction_sign: >-
+    {% set sign = raw_sign | int %}
+    {% if invert_direction %}
+      {{ sign * -1 }}
+    {% else %}
+      {{ sign }}
+    {% endif %}
+  speed_ratio: >-
+    {% set ratio = (speed | abs / max_speed_value) if (max_speed_value | float(0) > 0) else 0 %}
+    {% if ratio > 1 %}
+      1
+    {% else %}
+      {{ ratio }}
+    {% endif %}
+  speed_multiplier: "{{ 1 + ((speed_ratio | float(0)) * (speed_influence | float(0))) }}"
+
+condition:
+  - condition: template
+    value_template: >-
+      {{ trigger.id in ['tap_action', 'mqtt_tap_action']
+         or trigger_state not in invalid_states }}
+
+action:
+  - choose:
+      - conditions: "{{ is_tap_action or is_mqtt_tap_action or is_zero_displacement_tap }}"
+        sequence:
+          - service: cover.stop_cover
+            target:
+              entity_id: "{{ cover_entity }}"
+      - conditions: "{{ is_slide_action and ((displacement | abs >= disp_thresh) or (speed | abs >= speed_thresh)) }}"
+        sequence:
+          - choose:
+              - conditions: "{{ direction_sign | int > 0 }}"
+                sequence:
+                  - service: cover.open_cover
+                    target:
+                      entity_id: "{{ cover_entity }}"
+              - conditions: "{{ direction_sign | int < 0 }}"
+                sequence:
+                  - service: cover.close_cover
+                    target:
+                      entity_id: "{{ cover_entity }}"
+      - conditions: "{{ is_slide_action and (displacement | abs < disp_thresh) and (speed | abs < speed_thresh) }}"
+        sequence:
+          - variables:
+              change_pct: >-
+                {{ ((displacement | abs / max_disp) * 100 * (speed_multiplier | float(1)) * (direction_sign | int)) }}
+              new_position: >-
+                {% set new = current_position + (change_pct | float(0)) %}
+                {% if new > 100 %}
+                  100
+                {% elif new < 0 %}
+                  0
+                {% else %}
+                  {{ new | round(0) }}
+                {% endif %}
+          - service: cover.set_cover_position
+            target:
+              entity_id: "{{ cover_entity }}"
+            data:
+              position: "{{ new_position }}"
