@@ -29,6 +29,7 @@ Template blueprints don't have a page in the Home Assistant UI, so they are inst
            fan_switch: switch.bedroom_fan
            level_select: select.bedroom_fan_level
            speed_count: 6
+           level_options: "1, 2, 3, 4, 5, 6"   # optional, only needed for custom option names
            speed_percentages: "17, 34, 51, 68, 85, 100"   # optional
            reverse_switch: switch.bedroom_fan_wind_reverse   # optional
            swing_switch: switch.bedroom_fan_horizontal_swing   # optional
@@ -43,7 +44,8 @@ Inputs for the template fan:
 | Input | Required | Notes |
 | --- | --- | --- |
 | `fan_switch` | yes | Switch that turns the fan on and off. |
-| `level_select` | yes | Select whose options are the level numbers `1`, `2`, ... up to `speed_count`. |
+| `level_select` | yes | Select that holds the speed level. By default its options are the level numbers `1`, `2`, ... up to `speed_count`. |
+| `level_options` | no | Comma-separated option names of the select, slowest to fastest, for example `low, medium, high`. It needs exactly `speed_count` values. If empty, or the number of values doesn't match, the level numbers `1`, `2`, ... are used. |
 | `speed_count` | no, default `6` | Number of speed levels. |
 | `speed_percentages` | no | Comma-separated percentage per level, slowest to fastest. It needs exactly `speed_count` values. If empty, or the number of values doesn't match, the speeds are spaced evenly (for 6 speeds: 17, 34, 50, 67, 84, 100). |
 | `reverse_switch` | no | Switch for direction: on is `forward`, off is `reverse`. |

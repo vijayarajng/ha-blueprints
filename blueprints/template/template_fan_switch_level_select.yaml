@@ -7,8 +7,10 @@ blueprint:
 
     - **On/off** comes from a power switch.
 
-    - **Speed** comes from a select entity whose options are the level numbers
-    `1`, `2`, `3` ... up to the number of speeds you configure.
+    - **Speed** comes from a select entity. By default its options are the level
+    numbers `1`, `2`, `3` ... up to the number of speeds you configure. If they
+    are named differently (for example `low`, `medium`, `high`), list them in
+    the option names input.
 
     - **Direction** (optional) comes from a switch: on is `forward`, off is
     `reverse`.
@@ -35,12 +37,22 @@ blueprint:
     level_select:
       name: Fan speed level select
       description: >-
-        Select entity whose options are the level numbers `1` to the number of
-        speeds below.
+        Select entity that holds the speed level. Its options are `1` to the
+        number of speeds below, unless you list custom option names.
       selector:
         entity:
           filter:
             - domain: select
+    level_options:
+      name: Speed option names (optional)
+      description: >-
+        Comma-separated options of the select entity, from slowest to fastest,
+        for example `low, medium, high`. It must have exactly as many values as
+        the number of speeds. Leave empty to use the level numbers `1`, `2`, `3`
+        ... as option names.
+      default: ""
+      selector:
+        text:
     speed_count:
       name: Number of speeds
       description: How many speed levels the fan has.
@@ -83,6 +95,7 @@ blueprint:
 variables:
   fan_switch: !input fan_switch
   level_select: !input level_select
+  level_options: !input level_options
   speed_count: !input speed_count
   speed_percentages: !input speed_percentages
   reverse_switch: !input reverse_switch
@@ -120,9 +133,20 @@ fan:
           {% set ns.pcts = ns.pcts + [(i * 100 / n) | round(0, 'ceil') | int] %}
         {% endfor %}
       {% endif %}
-      {% set level = states(level_select) | int(0) %}
-      {% if 1 <= level <= n %}
-        {{ ns.pcts[level - 1] }}
+      {% set opts = (level_options | string).split(',')
+                    | map('trim') | reject('eq', '') | list %}
+      {% if opts | length != n %}
+        {% set opts = range(1, n + 1) | map('string') | list %}
+      {% endif %}
+      {% set current = states(level_select) | string %}
+      {% set found = namespace(level=0) %}
+      {% for opt in opts %}
+        {% if opt == current %}
+          {% set found.level = loop.index %}
+        {% endif %}
+      {% endfor %}
+      {% if found.level > 0 %}
+        {{ ns.pcts[found.level - 1] }}
       {% else %}
         {{ ns.pcts[-1] }}
       {% endif %}
@@ -130,6 +154,7 @@ fan:
 
   set_percentage:
     - variables:
+        level_options: !input level_options
         speed_count: !input speed_count
         speed_percentages: !input speed_percentages
     - variables:
@@ -147,6 +172,16 @@ fan:
             {% endfor %}
           {% endif %}
           {{ [(ns.pcts | select('lt', percentage) | list | length) + 1, n] | min }}
+    - variables:
+        # Name of the select option for that level
+        option: >
+          {% set n = speed_count | int(6) %}
+          {% set opts = (level_options | string).split(',')
+                        | map('trim') | reject('eq', '') | list %}
+          {% if opts | length != n %}
+            {% set opts = range(1, n + 1) | map('string') | list %}
+          {% endif %}
+          {{ opts[level - 1] }}
     - choose:
         # 0%: turn the fan off
         - conditions:
@@ -168,7 +203,7 @@ fan:
               target:
                 entity_id: !input level_select
               data:
-                option: "{{ level }}"
+                option: "{{ option }}"
 
   # "forward" when the reverse switch is on, otherwise "reverse".
   # Always "forward" when no reverse switch is configured.
