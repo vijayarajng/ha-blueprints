@@ -1,0 +1,478 @@
+blueprint:
+  name: Z1 Pro Slider Control
+  description: >-
+    Unified control for a climate or cover entity using an Aqara Z1 Pro slider
+    (via Zigbee2MQTT). Fast/large swipes perform full actions (on/off or open/close).
+    Normal swipes make proportional adjustments (temperature step or relative position).
+    Optional discrete gestures (tap) can stop a cover. Direction can be inverted.
+  domain: automation
+  homeassistant:
+    min_version: 2024.6.0
+  input:
+    # --- Common slider inputs ---
+    slide_displacement_sensor:
+      name: Slider displacement sensor
+      description: Sensor reporting action_slide_relative_displacement.
+      selector:
+        entity:
+          domain: sensor
+
+    slide_speed_sensor:
+      name: Slider speed sensor
+      description: Sensor reporting action_slide_speed (mm/s).
+      selector:
+        entity:
+          domain: sensor
+
+    control_type:
+      name: Control type
+      description: What this slider should control.
+      default: climate
+      selector:
+        select:
+          mode: dropdown
+          options:
+            - climate
+            - cover
+
+    invert_direction:
+      name: Invert direction
+      description: >-
+        Flip the meaning of positive/negative displacement so up/down matches
+        how the switch is physically installed.
+      default: false
+      selector:
+        boolean:
+
+    fast_displacement_threshold:
+      name: Fast / full-action displacement threshold
+      description: >-
+        Absolute displacement required (together with speed) to trigger the
+        full action (turn on/off or open/close).
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: slider
+
+    fast_speed_threshold:
+      name: Fast / full-action speed threshold
+      description: >-
+        Absolute speed (mm/s) required (together with displacement) to trigger
+        the full action.
+      default: 120
+      selector:
+        number:
+          min: 1
+          max: 1000
+          step: 5
+          unit_of_measurement: "mm/s"
+          mode: slider
+
+    sensor_update_delay:
+      name: Sensor update delay
+      description: >-
+        Short delay after the displacement event so the speed sensor has time
+        to update (Zigbee2MQTT often reports them a fraction of a second apart).
+      default:
+        milliseconds: 250
+      selector:
+        duration:
+
+    # --- Climate-specific ---
+    climate_entity:
+      name: Climate entity
+      description: Climate entity to control (only used when Control type = climate).
+      selector:
+        entity:
+          domain: climate
+
+    turn_on_hvac_mode:
+      name: HVAC mode when turning on
+      description: Mode set when a fast swipe down turns the climate on (if it was off).
+      default: cool
+      selector:
+        select:
+          mode: dropdown
+          options:
+            - cool
+            - heat
+            - heat_cool
+            - auto
+            - dry
+            - fan_only
+
+    default_temperature:
+      name: Default turn-on temperature
+      description: Temperature set when turning the climate on with a fast swipe.
+      default: 24
+      selector:
+        number:
+          min: 16
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: slider
+
+    temperature_step:
+      name: Temperature adjustment step
+      description: How much a normal swipe changes the target temperature.
+      default: 1
+      selector:
+        number:
+          min: 0.5
+          max: 5
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: slider
+
+    minimum_temperature:
+      name: Minimum target temperature
+      default: 16
+      selector:
+        number:
+          min: 10
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: slider
+
+    maximum_temperature:
+      name: Maximum target temperature
+      default: 30
+      selector:
+        number:
+          min: 16
+          max: 35
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: slider
+
+    # --- Cover-specific ---
+    cover_entity:
+      name: Cover entity
+      description: Cover or cover group to control (only used when Control type = cover).
+      selector:
+        entity:
+          domain: cover
+
+    max_displacement:
+      name: Maximum displacement for scaling
+      description: >-
+        Maximum absolute displacement you observe on a full end-to-end swipe.
+        Used to scale relative position changes for covers.
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+
+    max_speed:
+      name: Maximum speed for scaling
+      description: Maximum absolute speed (mm/s) used to scale fine cover adjustments.
+      default: 200
+      selector:
+        number:
+          min: 1
+          max: 1000
+          step: 1
+          mode: box
+
+    speed_influence:
+      name: Speed influence on fine adjustment
+      description: >-
+        How much speed multiplies the displacement-based position change
+        (0 = ignore speed, 1 ≈ doubles at max speed).
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 0.1
+          mode: slider
+
+    # Optional discrete gesture support (mainly useful for covers)
+    slide_tap_action_sensor:
+      name: Slider action sensor (optional)
+      description: >-
+        Optional. Action sensor that reports slider_single / slider_double / etc.
+        Used for tap-to-stop on covers.
+      default: []
+      selector:
+        entity:
+          domain: sensor
+          multiple: true
+
+    tap_action_states:
+      name: Tap action states
+      description: Comma-separated action states that should stop the cover.
+      default: "slider_single"
+      selector:
+        text:
+
+    zigbee2mqtt_action_topic:
+      name: Zigbee2MQTT action topic (optional)
+      description: >-
+        Optional MQTT topic (e.g. zigbee2mqtt/YOUR_DEVICE) for tap detection
+        when the action is not exposed as a sensor.
+      default: ""
+      selector:
+        text:
+
+    stop_on_zero_displacement_tap:
+      name: Stop on zero-displacement tap
+      description: >-
+        Treat a displacement of (near) zero as a tap/stop for covers.
+        Enable only if your device reports 0 on a pure tap.
+      default: false
+      selector:
+        boolean:
+
+    zero_displacement_threshold:
+      name: Zero-displacement threshold
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 5
+          step: 0.1
+          mode: box
+
+mode: restart
+max_exceeded: silent
+
+trigger_variables:
+  tap_action_sensors: !input slide_tap_action_sensor
+  tap_action_states_input: !input tap_action_states
+
+trigger:
+  - platform: state
+    entity_id: !input slide_displacement_sensor
+    id: slide
+  - platform: template
+    id: tap_action
+    value_template: >-
+      {% set states_to_match = (tap_action_states_input | string | lower).split(',')
+         | map('trim')
+         | reject('eq', '')
+         | list %}
+      {% set ns = namespace(match=false) %}
+      {% for entity in expand(tap_action_sensors) %}
+        {% if entity.state | lower in states_to_match %}
+          {% set ns.match = true %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.match }}
+  - platform: mqtt
+    topic: !input zigbee2mqtt_action_topic
+    id: mqtt_tap_action
+
+variables:
+  control_type: !input control_type
+  speed_sensor: !input slide_speed_sensor
+  invert: !input invert_direction
+  displacement_threshold: !input fast_displacement_threshold
+  speed_threshold: !input fast_speed_threshold
+
+  # Climate
+  climate_entity_id: !input climate_entity
+  target_hvac_mode: !input turn_on_hvac_mode
+  default_temp: !input default_temperature
+  temp_step: !input temperature_step
+  min_temp: !input minimum_temperature
+  max_temp: !input maximum_temperature
+
+  # Cover
+  cover_entity: !input cover_entity
+  max_disp: !input max_displacement
+  max_speed_value: !input max_speed
+  speed_influence: !input speed_influence
+  tap_action_states_input: !input tap_action_states
+  stop_on_zero_displacement: !input stop_on_zero_displacement_tap
+  zero_disp_thresh: !input zero_displacement_threshold
+
+action:
+  - delay: !input sensor_update_delay
+
+  - variables:
+      displacement: "{{ trigger.to_state.state | float(0) if trigger.id == 'slide' else 0 }}"
+      speed: "{{ states(speed_sensor) | float(0) }}"
+      abs_displacement: "{{ displacement | abs }}"
+      abs_speed: "{{ speed | abs }}"
+      is_fast_swipe: >-
+        {{ (abs_displacement | float(0)) >= (displacement_threshold | float(0))
+           and (abs_speed | float(0)) >= (speed_threshold | float(0)) }}
+
+      effective_direction: >-
+        {% set sign = 1 if (displacement | float(0)) >= 0 else -1 %}
+        {{ sign * (-1 if invert else 1) }}
+
+      # Cover helpers
+      trigger_state: "{{ trigger.to_state.state | default('') if trigger.id == 'slide' else '' }}"
+      mqtt_action: "{{ trigger.payload_json.action | default('') if trigger.id == 'mqtt_tap_action' else '' }}"
+      invalid_states:
+        - unknown
+        - unavailable
+        - none
+        - None
+        - ""
+      tap_action_states: >-
+        {{ (tap_action_states_input | string | lower).split(',')
+           | map('trim')
+           | reject('eq', '')
+           | list }}
+      is_tap_action: "{{ trigger.id == 'tap_action' }}"
+      is_mqtt_tap_action: >-
+        {{ trigger.id == 'mqtt_tap_action'
+           and (mqtt_action | lower | trim) in tap_action_states }}
+      is_zero_displacement_tap: >-
+        {{ trigger.id == 'slide'
+           and stop_on_zero_displacement
+           and trigger_state not in invalid_states
+           and (displacement | abs) <= (zero_disp_thresh | float(0)) }}
+      is_slide_action: >-
+        {{ trigger.id == 'slide'
+           and trigger_state not in invalid_states
+           and (displacement | abs) > (zero_disp_thresh | float(0)) }}
+
+      # Climate helpers
+      current_hvac_mode: "{{ states(climate_entity_id) }}"
+      current_target_temperature: >-
+        {{ state_attr(climate_entity_id, 'temperature') | float(default_temp) }}
+      lowered_temperature: >-
+        {% set new = (current_target_temperature | float(default_temp)) - (temp_step | float(1)) %}
+        {% if new < (min_temp | float(16)) %}
+          {{ min_temp }}
+        {% else %}
+          {{ new | round(1) }}
+        {% endif %}
+      raised_temperature: >-
+        {% set new = (current_target_temperature | float(default_temp)) + (temp_step | float(1)) %}
+        {% if new > (max_temp | float(30)) %}
+          {{ max_temp }}
+        {% else %}
+          {{ new | round(1) }}
+        {% endif %}
+
+      # Cover position helpers
+      current_position: "{{ state_attr(cover_entity, 'current_position') | default(0) | float }}"
+      speed_ratio: >-
+        {% set ratio = (speed | abs / max_speed_value) if (max_speed_value | float(0) > 0) else 0 %}
+        {% if ratio > 1 %}1{% else %}{{ ratio }}{% endif %}
+      speed_multiplier: "{{ 1 + ((speed_ratio | float(0)) * (speed_influence | float(0))) }}"
+
+  - choose:
+      # ========== COVER ========== 
+      - conditions:
+          - condition: template
+            value_template: "{{ control_type == 'cover' }}"
+        sequence:
+          - choose:
+              # Tap / stop
+              - conditions: "{{ is_tap_action or is_mqtt_tap_action or is_zero_displacement_tap }}"
+                sequence:
+                  - service: cover.stop_cover
+                    target:
+                      entity_id: "{{ cover_entity }}"
+
+              # Full open / close
+              - conditions: "{{ is_slide_action and is_fast_swipe }}"
+                sequence:
+                  - choose:
+                      - conditions: "{{ effective_direction | int > 0 }}"
+                        sequence:
+                          - service: cover.open_cover
+                            target:
+                              entity_id: "{{ cover_entity }}"
+                      - conditions: "{{ effective_direction | int < 0 }}"
+                        sequence:
+                          - service: cover.close_cover
+                            target:
+                              entity_id: "{{ cover_entity }}"
+
+              # Relative adjustment
+              - conditions: "{{ is_slide_action and not is_fast_swipe }}"
+                sequence:
+                  - variables:
+                      change_pct: >-
+                        {{ ((displacement | abs / max_disp) * 100 * (speed_multiplier | float(1)) * (effective_direction | int)) }}
+                      new_position: >-
+                        {% set new = current_position + (change_pct | float(0)) %}
+                        {% if new > 100 %}100
+                        {% elif new < 0 %}0
+                        {% else %}{{ new | round(0) }}{% endif %}
+                  - service: cover.set_cover_position
+                    target:
+                      entity_id: "{{ cover_entity }}"
+                    data:
+                      position: "{{ new_position }}"
+
+      # ========== CLIMATE ========== 
+      - conditions:
+          - condition: template
+            value_template: "{{ control_type == 'climate' and trigger.id == 'slide' }}"
+        sequence:
+          - choose:
+              # Fast swipe down while off → turn on
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ (effective_direction | int(0)) < 0
+                         and current_hvac_mode == 'off'
+                         and is_fast_swipe }}
+                sequence:
+                  - service: climate.set_hvac_mode
+                    target:
+                      entity_id: "{{ climate_entity_id }}"
+                    data:
+                      hvac_mode: "{{ target_hvac_mode }}"
+                  - delay:
+                      milliseconds: 500
+                  - service: climate.set_temperature
+                    target:
+                      entity_id: "{{ climate_entity_id }}"
+                    data:
+                      temperature: "{{ default_temp }}"
+
+              # Fast swipe up → turn off
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ (effective_direction | int(0)) > 0
+                         and is_fast_swipe }}
+                sequence:
+                  - service: climate.set_hvac_mode
+                    target:
+                      entity_id: "{{ climate_entity_id }}"
+                    data:
+                      hvac_mode: "off"
+
+              # Normal swipe up (while on) → raise temp
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ (effective_direction | int(0)) > 0
+                         and current_hvac_mode != 'off' }}
+                sequence:
+                  - service: climate.set_temperature
+                    target:
+                      entity_id: "{{ climate_entity_id }}"
+                    data:
+                      temperature: "{{ raised_temperature }}"
+
+              # Normal swipe down (while on) → lower temp
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {{ (effective_direction | int(0)) < 0
+                         and current_hvac_mode != 'off' }}
+                sequence:
+                  - service: climate.set_temperature
+                    target:
+                      entity_id: "{{ climate_entity_id }}"
+                    data:
+                      temperature: "{{ lowered_temperature }}"
