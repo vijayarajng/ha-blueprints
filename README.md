@@ -1,14 +1,14 @@
-# Home Assistant Blueprints
+# Home Assistant
 
-My personal collection of Home Assistant blueprints.
+My personal Home Assistant blueprints and Zigbee2MQTT converters.
 
 ## Blueprints
 
 | Blueprint | Type | What it does | Import |
 | --- | --- | --- | --- |
-| Dual-Sensor Occupancy Control | automation | Uses one set of occupancy sensors to turn lights/fans/climate on, and a second set to handle the off delay. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/ha-blueprints/blob/main/blueprints/automation/presence_dual_sensor_control.yaml) |
-| Toilet/Bathroom Exhaust Fan Controller | automation | Runs an exhaust fan from presence and humidity, using a rising-humidity trend and a rolling 10th-percentile baseline to decide when to stop. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/ha-blueprints/blob/main/blueprints/automation/toilet_exhaust_fan_optimized.yaml) |
-| **Z1 Pro Slider Control** | automation | Unified climate or cover control. Climate uses a large and fast swipe for on/off. Cover uses a large or fast swipe for open/close, with optional tap to stop. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/ha-blueprints/blob/main/blueprints/automation/z1_pro_slider_blueprint.yaml) |
+| Dual-Sensor Occupancy Control | automation | Uses one set of occupancy sensors to turn lights/fans/climate on, and a second set to handle the off delay. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/home-assistant/blob/main/blueprints/automation/presence_dual_sensor_control.yaml) |
+| Toilet/Bathroom Exhaust Fan Controller | automation | Runs an exhaust fan from presence and humidity, using a rising-humidity trend and a rolling 10th-percentile baseline to decide when to stop. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/home-assistant/blob/main/blueprints/automation/toilet_exhaust_fan_optimized.yaml) |
+| **Z1 Pro Slider Control** | automation | Unified climate or cover control. Climate uses a large and fast swipe for on/off. Cover uses a large or fast swipe for open/close, with optional tap to stop. | [Import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vijayarajng/home-assistant/blob/main/blueprints/automation/z1_pro_slider_blueprint.yaml) |
 | Template fan from switches and a speed-level select | template | Creates a `fan` entity (on/off, configurable number of speeds and percentages, optional direction and oscillation) from separate switch and select entities, for example a Tuya ceiling fan. | [Manual install](#template-blueprints) |
 
 ## Template blueprints
@@ -52,6 +52,12 @@ Home Assistant decides which fan controls to show from the template fan configur
 
 Each blueprint creates one entity. To add another fan, add another `use_blueprint` entry with different inputs and a different `unique_id`.
 
+## Zigbee2MQTT
+
+| Converter | What it does |
+|---|---|
+| [Aqara C4 curtain motor](zigbee2mqtt/external_converters/README.md) | Left and right controls, per-side calibration, and a reverse switch for the Aqara C4 (`lumi.curtain.acn010`). Zigbee2MQTT does not include this motor. |
+
 ## Installing manually
 
 1. Go to **Settings > Automations & scenes > Blueprints**.
@@ -70,4 +76,6 @@ MIT. See [LICENSE](LICENSE).
 blueprints/
 ├── automation/   # automation blueprints
 └── template/     # template entity blueprints
+zigbee2mqtt/
+└── external_converters/   # Zigbee2MQTT external converters
 ```
